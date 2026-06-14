@@ -1,0 +1,831 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Log Triage</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Inter:wght@400;500;600&display=swap');
+
+  :root {
+    --bg: #ffffff;
+    --surface: #f3f8fd;
+    --surface-2: #e6f0fb;
+    --border: #d3e3f5;
+    --text: #16243b;
+    --text-muted: #7891b3;
+    --accent: #2563eb;
+    --critical: #dc2626;
+    --error: #c2410c;
+    --warning: #b45309;
+    --clean: #15803d;
+    --font-display: 'JetBrains Mono', monospace;
+    --font-body: 'Inter', sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-body);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .wrap {
+    max-width: 980px;
+    margin: 0 auto;
+    padding: 32px 20px 64px;
+  }
+
+  header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 28px;
+  }
+
+  header h1 {
+    font-family: var(--font-display);
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    margin: 0;
+  }
+
+  header h1 .dot {
+    color: var(--accent);
+  }
+
+  header p {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 13px;
+  }
+
+  /* Drop zone */
+  .dropzone {
+    border: 1.5px dashed var(--border);
+    border-radius: 10px;
+    padding: 56px 24px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease;
+    background: var(--surface);
+  }
+
+  .dropzone:hover,
+  .dropzone.drag {
+    border-color: var(--accent);
+    background: var(--surface-2);
+  }
+
+  .dropzone svg { margin-bottom: 14px; opacity: 0.8; }
+
+  .dropzone p.primary {
+    font-size: 15px;
+    margin: 0 0 6px;
+  }
+
+  .dropzone p.secondary {
+    font-size: 12.5px;
+    color: var(--text-muted);
+    margin: 0;
+    font-family: var(--font-display);
+  }
+
+  /* Results */
+  #results { display: none; }
+
+  .filebar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 18px;
+  }
+
+  .filebar .meta {
+    font-family: var(--font-display);
+    font-size: 13px;
+    color: var(--text-muted);
+  }
+
+  .filebar .meta strong {
+    color: var(--text);
+    font-weight: 500;
+  }
+
+  button.reset {
+    background: none;
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    font-family: var(--font-body);
+    font-size: 12.5px;
+    padding: 6px 12px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: border-color 0.15s, color 0.15s;
+  }
+  button.reset:hover { border-color: var(--accent); color: var(--accent); }
+
+  /* Stat chips */
+  .chips {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+  }
+
+  .chip {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 8px 13px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    font-family: var(--font-display);
+    font-size: 13px;
+    cursor: pointer;
+    user-select: none;
+    transition: opacity 0.15s, border-color 0.15s;
+  }
+
+  .chip .swatch {
+    width: 9px;
+    height: 9px;
+    border-radius: 2px;
+    flex-shrink: 0;
+  }
+
+  .chip.inactive { opacity: 0.45; }
+  .chip.critical .swatch { background: var(--critical); }
+  .chip.error .swatch { background: var(--error); }
+  .chip.warning .swatch { background: var(--warning); }
+  .chip.clean .swatch { background: var(--clean); }
+  .chip.clean { cursor: default; }
+
+  .chip .count { color: var(--text); font-weight: 500; }
+  .chip .label { color: var(--text-muted); }
+
+  /* Pulse strip — signature element */
+  .pulse-wrap {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+    padding: 10px 12px 8px;
+    margin-bottom: 20px;
+  }
+
+  .pulse-label {
+    font-family: var(--font-display);
+    font-size: 11px;
+    color: var(--text-muted);
+    letter-spacing: 0.08em;
+    margin-bottom: 6px;
+    display: flex;
+    justify-content: space-between;
+  }
+
+  canvas#pulse {
+    display: block;
+    width: 100%;
+    height: 56px;
+    cursor: crosshair;
+  }
+
+  /* Controls */
+  .controls {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 14px;
+    flex-wrap: wrap;
+  }
+
+  .controls input[type="text"] {
+    flex: 1;
+    min-width: 180px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 9px 12px;
+    border-radius: 6px;
+    font-family: var(--font-body);
+    font-size: 13.5px;
+    outline: none;
+  }
+
+  .controls input[type="text"]:focus { border-color: var(--accent); }
+
+  .controls input::placeholder { color: var(--text-muted); }
+
+  button.export {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 9px 14px;
+    border-radius: 6px;
+    font-family: var(--font-body);
+    font-size: 13px;
+    cursor: pointer;
+    transition: border-color 0.15s;
+  }
+  button.export:hover { border-color: var(--accent); color: var(--accent); }
+
+  /* Issue list */
+  .list {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+
+  .issue {
+    border-bottom: 1px solid var(--border);
+    border-left: 3px solid transparent;
+    padding: 9px 14px;
+    font-family: var(--font-display);
+    font-size: 12.5px;
+    line-height: 1.55;
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+    background: var(--surface);
+  }
+
+  .issue:last-child { border-bottom: none; }
+
+  .issue.critical { border-left-color: var(--critical); }
+  .issue.error { border-left-color: var(--error); }
+  .issue.warning { border-left-color: var(--warning); }
+
+  .issue .lineno {
+    color: var(--text-muted);
+    flex-shrink: 0;
+    width: 64px;
+    text-align: right;
+  }
+
+  .issue .badge {
+    flex-shrink: 0;
+    width: 46px;
+    font-weight: 700;
+    font-size: 11px;
+    letter-spacing: 0.04em;
+  }
+  .issue.critical .badge { color: var(--critical); }
+  .issue.error .badge { color: var(--error); }
+  .issue.warning .badge { color: var(--warning); }
+
+  .issue .body { flex: 1; min-width: 0; word-break: break-word; }
+
+  .issue .context {
+    color: var(--text-muted);
+    padding-left: 18px;
+    margin-top: 4px;
+  }
+
+  mark.hl {
+    background: transparent;
+    font-weight: 700;
+    padding: 0;
+  }
+  mark.hl-critical { color: var(--critical); }
+  mark.hl-error { color: var(--error); }
+  mark.hl-warning { color: var(--warning); }
+
+  /* Common issues summary */
+  .summary {
+    display: none;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 18px;
+  }
+  .summary.has-items { display: flex; }
+
+  .summary-title {
+    font-family: var(--font-display);
+    font-size: 11px;
+    color: var(--text-muted);
+    letter-spacing: 0.08em;
+    margin-bottom: 2px;
+  }
+
+  .summary-card {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 14px;
+    padding: 11px 14px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .summary-card:hover { border-color: var(--accent); }
+  .summary-card.active { border-color: var(--accent); background: var(--surface-2); }
+
+  .summary-card .info { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .summary-card .title { font-size: 13.5px; font-weight: 600; }
+  .summary-card .fix { font-size: 12px; color: var(--text-muted); }
+
+  .summary-card .count {
+    font-family: var(--font-display);
+    font-size: 13px;
+    color: var(--text-muted);
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  /* Per-issue suggestion */
+  .suggestion {
+    margin-top: 8px;
+    padding: 9px 11px;
+    border-radius: 6px;
+    background: var(--surface-2);
+    font-family: var(--font-body);
+    font-size: 12.5px;
+    line-height: 1.55;
+  }
+  .suggestion .suggestion-title {
+    font-weight: 600;
+    margin-bottom: 4px;
+    color: var(--text);
+    font-size: 13px;
+  }
+  .suggestion .suggestion-row { color: var(--text-muted); margin-top: 2px; }
+  .suggestion .suggestion-row .suggestion-label {
+    font-family: var(--font-display);
+    font-size: 10px;
+    letter-spacing: 0.07em;
+    color: var(--text);
+    margin-right: 6px;
+    text-transform: uppercase;
+  }
+
+  .empty {
+    padding: 40px 20px;
+    text-align: center;
+    color: var(--text-muted);
+    font-size: 13.5px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+  }
+
+  .empty strong { color: var(--clean); display: block; font-size: 15px; margin-bottom: 6px; font-family: var(--font-display); }
+
+  .hint {
+    margin-top: 6px;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+
+  @media (max-width: 560px) {
+    .issue .lineno { width: 44px; font-size: 11px; }
+    .issue .badge { width: 38px; font-size: 10px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>LOG TRIAGE<span class="dot">.</span></h1>
+    <p>Finds errors, warnings, and exceptions in a log file, and suggests what to do about each one — all in your browser.</p>
+  </header>
+
+  <div id="dropzone" class="dropzone">
+    <input type="file" id="fileInput" hidden accept=".log,.txt,.json,text/plain" />
+    <svg width="40" height="40" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <path d="M2 20 H10 L14 8 L20 32 L24 14 L28 26 L31 20 H38" stroke="#2563eb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    </svg>
+    <p class="primary">Drop a log file here, or click to browse</p>
+    <p class="secondary">.log / .txt — nothing is uploaded anywhere</p>
+  </div>
+
+  <div id="results">
+    <div class="filebar">
+      <div class="meta" id="fileMeta"></div>
+      <button class="reset" id="resetBtn">Load another file</button>
+    </div>
+
+    <div class="chips" id="chips"></div>
+
+    <div class="summary" id="summary"></div>
+
+    <div class="pulse-wrap">
+      <div class="pulse-label">
+        <span>ISSUE TIMELINE — where problems happen in the file</span>
+        <span id="pulseHint">click to jump</span>
+      </div>
+      <canvas id="pulse"></canvas>
+    </div>
+
+    <div class="controls">
+      <input type="text" id="search" placeholder="Filter by text…" />
+      <button class="export" id="exportBtn">Export matches (.txt)</button>
+    </div>
+
+    <div id="listWrap"></div>
+  </div>
+</div>
+
+<script>
+  const SEVERITY = [
+    { level: 'critical', label: 'CRIT', regex: /\b(CRITICAL|FATAL|PANIC|EMERGENCY)\b/i, color: 'var(--critical)' },
+    { level: 'error',    label: 'ERROR', regex: /\b(ERROR|ERR|EXCEPTION|FAIL(?:ED|URE)?|TRACEBACK)\b/i, color: 'var(--error)' },
+    { level: 'warning',  label: 'WARN', regex: /\b(WARN(?:ING)?|DEPRECAT(?:ED|ION))\b/i, color: 'var(--warning)' },
+  ];
+  const CONTINUATION_REGEX = /^\s*(at\s+\S|Caused by:|File "|\.\.\.\s*\d+\s*more|\s{2,}\S)/;
+
+  // Plain-language explanations and fixes for common error patterns.
+  // Checked in order — first match wins.
+  const KNOWLEDGE_BASE = [
+    { id: 'econnrefused', regex: /ECONNREFUSED|connection refused/i,
+      title: 'Connection refused',
+      cause: 'The app tried to connect to a service (database, API, cache, etc.) but nothing is listening on that host or port.',
+      fix: 'Make sure the target service is running, and double-check the host/port/URL in your config.' },
+    { id: 'dns', regex: /\b(getaddrinfo|ENOTFOUND|DNS (?:lookup|resolution) failed|unknown host)\b/i,
+      title: 'DNS lookup failed',
+      cause: 'The hostname in the request could not be resolved to an IP address.',
+      fix: 'Check the hostname for typos and confirm DNS is reachable from this environment.' },
+    { id: 'timeout', regex: /\b(timed?\s?out|timeout|ETIMEDOUT)\b/i,
+      title: 'Timeout',
+      cause: 'A request or operation took longer than the allowed time, usually because a dependency is slow or unresponsive.',
+      fix: 'Check the health of the downstream service, and consider raising the timeout or adding retries with backoff.' },
+    { id: 'oom', regex: /\b(out of memory|OutOfMemoryError|heap space|ENOMEM|OOM\b)\b/i,
+      title: 'Out of memory',
+      cause: 'The process ran out of available memory — often a memory leak or an allocation that\'s too small.',
+      fix: 'Increase the memory/heap limit, and look for objects, caches, or buffers that keep growing.' },
+    { id: 'nullref', regex: /\b(NullPointerException|null pointer|Cannot read propert(?:y|ies) of|undefined is not a function|TypeError:.*undefined)\b/i,
+      title: 'Null or undefined value',
+      cause: 'Code tried to use a value that turned out to be null or undefined.',
+      fix: 'Add a null/undefined check before accessing that property or method, then trace back to where the value should have been set.' },
+    { id: 'permission', regex: /\b(permission denied|EACCES|Access is denied|not authorized to access)\b/i,
+      title: 'Permission denied',
+      cause: 'The process doesn\'t have the OS-level or service-level permission needed for this action.',
+      fix: 'Check file/folder ownership and permissions, or the IAM role / service account permissions.' },
+    { id: 'enoent', regex: /\b(ENOENT|No such file or directory|cannot find (?:the )?(?:file|path))\b/i,
+      title: 'File or path not found',
+      cause: 'The code tried to read or open a file or directory that doesn\'t exist at the given path.',
+      fix: 'Verify the path is correct (case-sensitive, relative vs. absolute) and that the file exists at runtime.' },
+    { id: 'diskspace', regex: /\b(ENOSPC|no space left on device|disk (?:is )?full)\b/i,
+      title: 'Disk full',
+      cause: 'The disk has run out of free space.',
+      fix: 'Free up disk space, and check that log rotation or temp-file cleanup is actually running.' },
+    { id: 'ssl', regex: /\b(SSL|TLS|certificate)\b.*\b(error|expired|invalid|verify failed|unable to verify)\b/i,
+      title: 'SSL/TLS certificate problem',
+      cause: 'There\'s an issue with a certificate — it may be expired, self-signed, or not trusted by the client.',
+      fix: 'Check the certificate\'s expiry date and chain, and confirm the client trusts the issuing CA.' },
+    { id: 'deadlock', regex: /\b(deadlock|lock wait timeout|database is locked)\b/i,
+      title: 'Database lock contention',
+      cause: 'Two or more operations are competing for the same database resource.',
+      fix: 'Review transaction order and length — shorter transactions and retry logic usually help.' },
+    { id: 'stackoverflow', regex: /\b(StackOverflowError|stack overflow|maximum call stack)\b/i,
+      title: 'Stack overflow',
+      cause: 'A function is calling itself, directly or indirectly, too many times — usually runaway recursion.',
+      fix: 'Check the recursive function for a missing or incorrect base case.' },
+    { id: 'moduleNotFound', regex: /\b(Cannot find module|ModuleNotFoundError|No module named|ImportError)\b/i,
+      title: 'Missing dependency',
+      cause: 'The code is trying to import a module or package that isn\'t installed or isn\'t on the path.',
+      fix: 'Install the missing dependency (npm install / pip install) and confirm it\'s listed in your manifest.' },
+    { id: 'syntax', regex: /\b(SyntaxError|unexpected token|ParseError)\b/i,
+      title: 'Syntax error',
+      cause: 'There\'s invalid syntax in a code file, or in a config/data file being parsed (e.g. JSON or YAML).',
+      fix: 'Check the indicated line for typos, mismatched brackets/quotes, or malformed JSON/YAML.' },
+    { id: 'ratelimit', regex: /\b(429|rate limit|too many requests)\b/i,
+      title: 'Rate limited',
+      cause: 'Too many requests were sent in a short time and the service is throttling them.',
+      fix: 'Add backoff/retry logic, reduce request frequency, or request a higher rate limit.' },
+    { id: 'auth', regex: /\b(401|403|Unauthorized|Forbidden|invalid (?:api[_ ]?key|token|credentials)|authentication failed)\b/i,
+      title: 'Authentication / authorization failure',
+      cause: 'The request was rejected because of missing, invalid, or expired credentials or permissions.',
+      fix: 'Verify the API key, token, or login credentials, and check they haven\'t expired or been revoked.' },
+    { id: 'notfound404', regex: /\b(404|Not Found)\b/i,
+      title: '404 Not Found',
+      cause: 'A requested URL, route, or resource doesn\'t exist at the given path.',
+      fix: 'Double-check the URL or route is correct and that the resource exists or is registered.' },
+    { id: 'server500', regex: /\b(500|Internal Server Error)\b/i,
+      title: '500 Internal Server Error',
+      cause: 'The server hit an unhandled error while processing the request.',
+      fix: 'Look at the server-side stack trace for the underlying exception that caused this.' },
+    { id: 'validation', regex: /\b(validation (?:error|failed)|invalid (?:input|argument|parameter|request body))\b/i,
+      title: 'Validation error',
+      cause: 'Input data didn\'t match the format or constraints the code expected.',
+      fix: 'Compare the request payload or fields against the expected schema.' },
+    { id: 'deprecation', regex: /\bdeprecat/i,
+      title: 'Deprecated usage',
+      cause: 'Code is using a feature, API, or config flag that\'s marked for removal in a future version.',
+      fix: 'Check the docs or changelog for the replacement and plan a migration before the next upgrade.' },
+  ];
+
+  function findKbMatch(text) {
+    for (const kb of KNOWLEDGE_BASE) {
+      if (kb.regex.test(text)) return kb;
+    }
+    return null;
+  }
+
+  const dropzone = document.getElementById('dropzone');
+  const fileInput = document.getElementById('fileInput');
+  const results = document.getElementById('results');
+  const fileMeta = document.getElementById('fileMeta');
+  const chipsEl = document.getElementById('chips');
+  const listWrap = document.getElementById('listWrap');
+  const searchEl = document.getElementById('search');
+  const exportBtn = document.getElementById('exportBtn');
+  const resetBtn = document.getElementById('resetBtn');
+  const pulse = document.getElementById('pulse');
+  const pulseCtx = pulse.getContext('2d');
+
+  let state = { lines: [], issues: [], activeLevels: new Set(['critical', 'error', 'warning']), totalLines: 0, fileName: '', kbFilter: null };
+
+  // --- Drop zone wiring ---
+  dropzone.addEventListener('click', () => fileInput.click());
+  dropzone.addEventListener('dragover', e => { e.preventDefault(); dropzone.classList.add('drag'); });
+  dropzone.addEventListener('dragleave', () => dropzone.classList.remove('drag'));
+  dropzone.addEventListener('drop', e => {
+    e.preventDefault();
+    dropzone.classList.remove('drag');
+    if (e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
+  });
+  fileInput.addEventListener('change', e => {
+    if (e.target.files.length) handleFile(e.target.files[0]);
+  });
+  resetBtn.addEventListener('click', () => {
+    results.style.display = 'none';
+    dropzone.style.display = 'block';
+    fileInput.value = '';
+    state = { lines: [], issues: [], activeLevels: new Set(['critical', 'error', 'warning']), totalLines: 0, fileName: '', kbFilter: null };
+  });
+
+  function handleFile(file) {
+    const reader = new FileReader();
+    reader.onload = e => {
+      const text = e.target.result;
+      const parsed = parseLog(text);
+      state.lines = parsed.lines;
+      state.issues = parsed.issues;
+      state.totalLines = parsed.lines.length;
+      state.fileName = file.name;
+      state.activeLevels = new Set(['critical', 'error', 'warning']);
+      render();
+      dropzone.style.display = 'none';
+      results.style.display = 'block';
+    };
+    reader.readAsText(file);
+  }
+
+  // --- Parsing ---
+  function parseLog(text) {
+    const lines = text.split(/\r\n|\r|\n/);
+    const issues = [];
+    let current = null;
+    lines.forEach((line, idx) => {
+      let matched = null;
+      for (const sev of SEVERITY) {
+        if (sev.regex.test(line)) { matched = sev; break; }
+      }
+      if (matched) {
+        current = { line: idx + 1, level: matched.level, text: line, context: [] };
+        issues.push(current);
+      } else if (current && line.trim() !== '' && CONTINUATION_REGEX.test(line)) {
+        current.context.push({ line: idx + 1, text: line });
+      } else {
+        current = null;
+      }
+    });
+    return { lines, issues };
+  }
+
+  // --- Rendering ---
+  function escapeHtml(s) {
+    return s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  function highlight(text, level) {
+    const escaped = escapeHtml(text);
+    const sev = SEVERITY.find(s => s.level === level);
+    const re = new RegExp(sev.regex.source, 'gi');
+    return escaped.replace(re, m => `<mark class="hl hl-${level}">${m}</mark>`);
+  }
+
+  function render() {
+    renderChips();
+    renderSummary();
+    renderPulse();
+    renderList();
+  }
+
+  function renderSummary() {
+    const summaryEl = document.getElementById('summary');
+    const counts = new Map();
+    state.issues.forEach(issue => {
+      const combined = issue.text + ' ' + issue.context.map(c => c.text).join(' ');
+      const kb = findKbMatch(combined);
+      if (kb) {
+        if (!counts.has(kb.id)) counts.set(kb.id, { kb, count: 0 });
+        counts.get(kb.id).count++;
+      }
+    });
+
+    if (counts.size === 0) {
+      summaryEl.classList.remove('has-items');
+      summaryEl.innerHTML = '';
+      return;
+    }
+
+    summaryEl.classList.add('has-items');
+    const sorted = [...counts.values()].sort((a, b) => b.count - a.count);
+    const cards = sorted.map(({ kb, count }) => {
+      const active = state.kbFilter === kb.id ? ' active' : '';
+      return `<div class="summary-card${active}" data-kb="${kb.id}">
+          <div class="info">
+            <div class="title">${escapeHtml(kb.title)}</div>
+            <div class="fix">${escapeHtml(kb.fix)}</div>
+          </div>
+          <div class="count">${count}×</div>
+        </div>`;
+    }).join('');
+    summaryEl.innerHTML = `<div class="summary-title">COMMON ISSUES — click to filter, click again to clear</div>${cards}`;
+
+    summaryEl.querySelectorAll('.summary-card').forEach(card => {
+      card.addEventListener('click', () => {
+        const id = card.dataset.kb;
+        state.kbFilter = state.kbFilter === id ? null : id;
+        renderSummary();
+        renderList();
+      });
+    });
+  }
+
+  function renderChips() {
+    const counts = { critical: 0, error: 0, warning: 0 };
+    state.issues.forEach(i => counts[i.level]++);
+    const cleanCount = state.totalLines - state.issues.length;
+
+    chipsEl.innerHTML = '';
+    SEVERITY.forEach(sev => {
+      const chip = document.createElement('div');
+      chip.className = `chip ${sev.level}` + (state.activeLevels.has(sev.level) ? '' : ' inactive');
+      chip.innerHTML = `<span class="swatch"></span><span class="count">${counts[sev.level]}</span><span class="label">${sev.label.toLowerCase()}</span>`;
+      chip.addEventListener('click', () => {
+        if (state.activeLevels.has(sev.level)) state.activeLevels.delete(sev.level);
+        else state.activeLevels.add(sev.level);
+        renderChips();
+        renderList();
+      });
+      chipsEl.appendChild(chip);
+    });
+
+    const cleanChip = document.createElement('div');
+    cleanChip.className = 'chip clean';
+    cleanChip.innerHTML = `<span class="swatch"></span><span class="count">${cleanCount}</span><span class="label">clean lines</span>`;
+    chipsEl.appendChild(cleanChip);
+
+    const issueWord = state.issues.length === 1 ? 'issue' : 'issues';
+    fileMeta.innerHTML = `<strong>${escapeHtml(state.fileName)}</strong> · ${state.totalLines.toLocaleString()} lines · ${state.issues.length.toLocaleString()} ${issueWord} flagged`;
+  }
+
+  function renderPulse() {
+    const dpr = window.devicePixelRatio || 1;
+    const rect = pulse.getBoundingClientRect();
+    pulse.width = rect.width * dpr;
+    pulse.height = rect.height * dpr;
+    pulseCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    pulseCtx.clearRect(0, 0, rect.width, rect.height);
+
+    // baseline
+    pulseCtx.strokeStyle = '#c7dcf5';
+    pulseCtx.lineWidth = 1;
+    pulseCtx.beginPath();
+    pulseCtx.moveTo(0, rect.height - 1);
+    pulseCtx.lineTo(rect.width, rect.height - 1);
+    pulseCtx.stroke();
+
+    if (state.totalLines === 0) return;
+
+    const heightFor = { critical: rect.height, error: rect.height * 0.72, warning: rect.height * 0.46 };
+    const colorFor = {
+      critical: getComputedColor('--critical'),
+      error: getComputedColor('--error'),
+      warning: getComputedColor('--warning'),
+    };
+
+    state.issues.forEach(issue => {
+      const x = (issue.line / state.totalLines) * rect.width;
+      pulseCtx.strokeStyle = colorFor[issue.level];
+      pulseCtx.lineWidth = 1.4;
+      pulseCtx.beginPath();
+      pulseCtx.moveTo(x, rect.height - 1);
+      pulseCtx.lineTo(x, rect.height - 1 - heightFor[issue.level]);
+      pulseCtx.stroke();
+    });
+  }
+
+  function getComputedColor(varName) {
+    return getComputedStyle(document.documentElement).getPropertyValue(varName).trim();
+  }
+
+  pulse.addEventListener('click', e => {
+    if (!state.issues.length) return;
+    const rect = pulse.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const targetLine = (x / rect.width) * state.totalLines;
+    let closest = state.issues[0];
+    let closestDist = Math.abs(closest.line - targetLine);
+    for (const issue of state.issues) {
+      const d = Math.abs(issue.line - targetLine);
+      if (d < closestDist) { closest = issue; closestDist = d; }
+    }
+    const el = document.getElementById('issue-' + closest.line);
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
+
+  function renderList() {
+    const query = searchEl.value.trim().toLowerCase();
+    const filtered = state.issues.filter(issue => {
+      if (!state.activeLevels.has(issue.level)) return false;
+      const combined = issue.text + ' ' + issue.context.map(c => c.text).join(' ');
+      if (state.kbFilter) {
+        const kb = findKbMatch(combined);
+        if (!kb || kb.id !== state.kbFilter) return false;
+      }
+      if (!query) return true;
+      return combined.toLowerCase().includes(query);
+    });
+
+    if (state.issues.length === 0) {
+      listWrap.innerHTML = `<div class="empty"><strong>No errors, warnings, or exceptions found.</strong>This file looks clean — no ERROR / WARN / FATAL / EXCEPTION keywords detected.</div>`;
+      return;
+    }
+
+    if (filtered.length === 0) {
+      listWrap.innerHTML = `<div class="empty"><strong>No matches.</strong>Nothing matches the current filter and severity selection.</div>`;
+      return;
+    }
+
+    const html = filtered.map(issue => {
+      const sev = SEVERITY.find(s => s.level === issue.level);
+      const contextHtml = issue.context.length
+        ? `<div class="context">${issue.context.map(c => escapeHtml(c.text)).join('<br>')}</div>`
+        : '';
+      const combined = issue.text + ' ' + issue.context.map(c => c.text).join(' ');
+      const kb = findKbMatch(combined);
+      const suggestionHtml = kb
+        ? `<div class="suggestion">
+            <div class="suggestion-title">${escapeHtml(kb.title)}</div>
+            <div class="suggestion-row"><span class="suggestion-label">Likely cause</span>${escapeHtml(kb.cause)}</div>
+            <div class="suggestion-row"><span class="suggestion-label">Try</span>${escapeHtml(kb.fix)}</div>
+          </div>`
+        : '';
+      return `
+        <div class="issue ${issue.level}" id="issue-${issue.line}">
+          <div class="lineno">#${issue.line}</div>
+          <div class="badge">${sev.label}</div>
+          <div class="body">${highlight(issue.text, issue.level)}${contextHtml}${suggestionHtml}</div>
+        </div>`;
+    }).join('');
+
+    listWrap.innerHTML = `<div class="list">${html}</div>`;
+  }
+
+  searchEl.addEventListener('input', renderList);
+  window.addEventListener('resize', () => { if (state.totalLines) renderPulse(); });
+
+  exportBtn.addEventListener('click', () => {
+    const query = searchEl.value.trim().toLowerCase();
+    const filtered = state.issues.filter(issue => {
+      if (!state.activeLevels.has(issue.level)) return false;
+      const combined = issue.text + ' ' + issue.context.map(c => c.text).join(' ');
+      if (state.kbFilter) {
+        const kb = findKbMatch(combined);
+        if (!kb || kb.id !== state.kbFilter) return false;
+      }
+      if (!query) return true;
+      return combined.toLowerCase().includes(query);
+    });
+    const lines = filtered.map(issue => {
+      const base = `#${issue.line} [${issue.level.toUpperCase()}] ${issue.text}`;
+      const ctx = issue.context.map(c => `    ${c.text}`).join('\n');
+      const combined = issue.text + ' ' + issue.context.map(c => c.text).join(' ');
+      const kb = findKbMatch(combined);
+      const suggestion = kb ? `\n    -> ${kb.title}: ${kb.fix}` : '';
+      return ctx ? `${base}\n${ctx}${suggestion}` : `${base}${suggestion}`;
+    });
+    const blob = new Blob([lines.join('\n\n')], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = (state.fileName.replace(/\.[^/.]+$/, '') || 'log') + '-issues.txt';
+    a.click();
+    URL.revokeObjectURL(url);
+  });
+</script>
+</body>
+</html>
